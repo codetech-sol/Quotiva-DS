@@ -1,0 +1,135 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    @apply font-sans antialiased;
+  }
+
+  body {
+    margin: 0;
+  }
+
+  #root {
+    min-height: 100svh;
+  }
+}
+
+@layer components {
+  .field {
+    @apply w-full rounded-xl border border-brand-line bg-white px-3 py-2.5 text-sm text-brand-midnight shadow-sm outline-none transition placeholder:text-brand-slate/50 focus:border-brand-primary focus:ring-2 focus:ring-brand-sky/40 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-white/40;
+  }
+
+  .field-invalid {
+    @apply border-red-400 focus:border-red-500 focus:ring-red-200;
+  }
+
+  .label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-brand-slate dark:text-brand-line;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-brand-sky/50 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .btn-primary {
+    @apply btn bg-gradient-to-r from-brand-navy to-brand-primary text-white shadow-md shadow-brand-primary/25 hover:brightness-110;
+  }
+
+  .btn-secondary {
+    @apply btn border border-brand-line bg-white text-brand-navy hover:bg-brand-ice dark:border-white/10 dark:bg-white/5 dark:text-white dark:hover:bg-white/10;
+  }
+
+  .btn-danger {
+    @apply btn bg-red-600 text-white hover:bg-red-700;
+  }
+
+  .btn-ghost {
+    @apply inline-flex h-9 w-9 items-center justify-center rounded-lg text-brand-slate hover:bg-white hover:text-brand-navy disabled:opacity-30 dark:text-brand-line dark:hover:bg-white/10 dark:hover:text-white;
+  }
+
+  .card {
+    @apply rounded-xl border border-brand-line bg-white p-4 shadow-card dark:border-white/10 dark:bg-[#141432];
+  }
+}
+
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+input[type='number'] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.avoid-break,
+#document-sheet tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+#document-sheet,
+#document-sheet * {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.pdf-host {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  width: 210mm;
+  background: #ffffff;
+}
+
+@media print {
+  html,
+  body,
+  .app-shell {
+    background: white !important;
+    height: 297mm !important;
+    min-height: 0 !important;
+    max-height: 297mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  main,
+  .preview-column,
+  .preview-frame,
+  .preview-scaler {
+    display: block !important;
+    overflow: hidden !important;
+    height: 297mm !important;
+    max-height: 297mm !important;
+    transform: none !important;
+    width: 210mm !important;
+    position: static !important;
+    background: transparent !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  #document-sheet {
+    width: 210mm !important;
+    height: 297mm !important;
+    max-height: 297mm !important;
+    overflow: hidden !important;
+    box-shadow: none !important;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  @page {
+    size: A4;
+    margin: 0;
+  }
+}
