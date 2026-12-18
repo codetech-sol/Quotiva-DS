@@ -27,12 +27,12 @@ export function Modal({
   }, [onClose])
 
   return (
-    <div className="no-print fixed inset-0 z-50 grid place-items-center bg-brand-midnight/50 p-4" onMouseDown={onClose}>
+    <div className="no-print fixed inset-0 z-50 flex items-end justify-center bg-brand-midnight/50 p-0 md:items-center md:p-4" onMouseDown={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-title"
-        className="card w-full max-w-md shadow-card"
+        className="card w-full max-w-md rounded-b-none rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))] shadow-card md:rounded-xl"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <h2 id="modal-title" className="text-lg font-semibold text-brand-navy dark:text-white">

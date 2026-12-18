@@ -3,7 +3,6 @@ import {
   DEFAULT_PAYMENT_METHOD,
   DEFAULT_VALIDITY_DAYS,
 } from '../config/defaults.ts'
-import { peekNumber } from '../services/numbering.ts'
 import type { DocRecord, DocType, LineItem, Party, Payment, Settings, StoreShape } from '../types.ts'
 import { calculate } from './calculations.ts'
 import { addDaysISO, todayISO } from './dates.ts'
@@ -23,7 +22,7 @@ export function createDocument(type: DocType, settings: Settings): DocRecord {
   return normalizeReceipt({
     id: uid(),
     type,
-    number: peekNumber(settings, type),
+    number: '',
     customerId: null,
     customer: emptyParty(),
     issueDate,
@@ -47,6 +46,8 @@ export function createDocument(type: DocType, settings: Settings): DocRecord {
     signatureDataUrl: null,
     stampDataUrl: null,
     stampApplied: true,
+    persisted: false,
+    voidedAt: null,
     createdAt: now,
     updatedAt: now,
   })
@@ -163,7 +164,6 @@ export function hasContent(doc: DocRecord, settings: Settings): boolean {
   if (doc.paymentMethod !== DEFAULT_PAYMENT_METHOD || doc.paymentReference.trim()) return true
   if (!doc.stampApplied) return true
   if (doc.payments.some((payment) => payment.amount > 0)) return true
-  if (doc.number.trim().toUpperCase() !== peekNumber(settings, doc.type)) return true
   if (doc.issueDate !== todayISO()) return true
   if (doc.type === 'invoice' && doc.dueDate !== addDaysISO(doc.issueDate, DEFAULT_DUE_DAYS)) return true
   if (doc.type === 'quotation' && doc.validityDays !== DEFAULT_VALIDITY_DAYS) return true
@@ -172,7 +172,13 @@ export function hasContent(doc: DocRecord, settings: Settings): boolean {
   )
 }
 
+export function displayNumber(number: string): string {
+  const trimmed = number.trim()
+  return trimmed ? trimmed.toUpperCase() : 'Assigned on save'
+}
+
 export function isDirty(doc: DocRecord, store: StoreShape): boolean {
+  if (doc.persisted) return false
   const saved = store.documents.find((item) => item.id === doc.id)
   if (saved) return fingerprint(saved) !== fingerprint(doc)
   return hasContent(doc, store.settings)

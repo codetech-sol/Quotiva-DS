@@ -4,21 +4,25 @@
 
 @layer base {
   html {
-    @apply font-sans antialiased;
+    @apply overflow-x-clip font-sans antialiased;
   }
 
   body {
     margin: 0;
+    overflow-x: clip;
+    max-width: 100%;
   }
 
   #root {
-    min-height: 100svh;
+    min-height: 100dvh;
+    max-width: 100%;
+    overflow-x: clip;
   }
 }
 
 @layer components {
   .field {
-    @apply w-full rounded-xl border border-brand-line bg-white px-3 py-2.5 text-sm text-brand-midnight shadow-sm outline-none transition placeholder:text-brand-slate/50 focus:border-brand-primary focus:ring-2 focus:ring-brand-sky/40 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-white/40;
+    @apply w-full min-h-11 rounded-xl border border-brand-line bg-white px-3 py-2.5 text-base text-brand-midnight shadow-sm outline-none transition placeholder:text-brand-slate/50 focus:border-brand-primary focus:ring-2 focus:ring-brand-sky/40 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-white/40;
   }
 
   .field-invalid {
@@ -30,7 +34,7 @@
   }
 
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-brand-sky/50 disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-brand-sky/50 disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .btn-primary {
@@ -46,7 +50,7 @@
   }
 
   .btn-ghost {
-    @apply inline-flex h-9 w-9 items-center justify-center rounded-lg text-brand-slate hover:bg-white hover:text-brand-navy disabled:opacity-30 dark:text-brand-line dark:hover:bg-white/10 dark:hover:text-white;
+    @apply inline-flex h-11 w-11 items-center justify-center rounded-lg text-brand-slate hover:bg-white hover:text-brand-navy disabled:opacity-30 dark:text-brand-line dark:hover:bg-white/10 dark:hover:text-white;
   }
 
   .card {
@@ -85,6 +89,29 @@ input[type='number'] {
   background: #ffffff;
 }
 
+@media (max-width: 1023px) {
+  .preview-parked {
+    position: fixed;
+    left: -12000px;
+    top: 0;
+    width: 210mm;
+    height: 297mm;
+    overflow: hidden;
+    pointer-events: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 @media print {
   html,
   body,
@@ -104,6 +131,7 @@ input[type='number'] {
 
   main,
   .preview-column,
+  .preview-parked,
   .preview-frame,
   .preview-scaler {
     display: block !important;
@@ -113,9 +141,12 @@ input[type='number'] {
     transform: none !important;
     width: 210mm !important;
     position: static !important;
+    left: auto !important;
+    top: auto !important;
     background: transparent !important;
     margin: 0 !important;
     padding: 0 !important;
+    pointer-events: auto !important;
   }
 
   #document-sheet {

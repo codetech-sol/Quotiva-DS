@@ -3,6 +3,7 @@ import { company } from '../config/company.ts'
 import { DOC_LABEL, paymentMethodLabel } from '../config/defaults.ts'
 import { useEditor } from '../editor-context.ts'
 import { lineAmount } from '../utils/calculations.ts'
+import { displayNumber } from '../utils/document.ts'
 import { addDaysISO, formatDisplayDate } from '../utils/dates.ts'
 import { formatMoney, formatQty } from '../utils/money.ts'
 import { amountInWords } from '../utils/words.ts'
@@ -18,7 +19,7 @@ export function DocumentPreview() {
   const [frameHeight, setFrameHeight] = useState(1123)
   const visibleItems = doc.items.filter((item) => item.description.trim() || item.unitPrice > 0 || item.discount > 0)
   const rows = visibleItems.length > 0 ? visibleItems : doc.items.slice(0, 1)
-  const number = doc.number.trim().toUpperCase() || '—'
+  const number = displayNumber(doc.number)
   const signLabel = doc.type === 'receipt' ? 'Received by' : 'Authorized signature'
 
   useLayoutEffect(() => {

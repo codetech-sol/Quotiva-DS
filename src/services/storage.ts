@@ -23,6 +23,7 @@ import { uid } from '../utils/id.ts'
 
 export const STORAGE_KEY = 'codetech.v1'
 export const THEME_KEY = 'codetech.theme'
+const RETIRED_DOCUMENTS_KEY = 'codetech.v1.retired'
 
 export function createEmptyStore(): StoreShape {
   return {
@@ -40,14 +41,28 @@ export function loadStore(): StoreShape {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return createEmptyStore()
-    return sanitizeStore(JSON.parse(raw) as unknown)
+    const parsed = JSON.parse(raw) as unknown
+    retireDeviceDocuments(parsed)
+    return sanitizeStore(parsed)
   } catch {
     return createEmptyStore()
   }
 }
 
+function retireDeviceDocuments(value: unknown): void {
+  if (!isRecord(value) || !Array.isArray(value.documents) || value.documents.length === 0) return
+  if (localStorage.getItem(RETIRED_DOCUMENTS_KEY)) return
+  localStorage.setItem(RETIRED_DOCUMENTS_KEY, JSON.stringify(value.documents))
+}
+
 export function persistStore(store: StoreShape): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(store))
+  const draft = store.draft && !store.draft.persisted ? { ...store.draft, number: '', persisted: false, voidedAt: null } : null
+  const settings: Settings = {
+    ...store.settings,
+    usedNumbers: [],
+    counters: { invoice: 1, quotation: 1, receipt: 1 },
+  }
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...store, documents: [], draft, settings }))
 }
 
 export function upsertDocument(documents: DocRecord[], doc: DocRecord): DocRecord[] {
@@ -104,7 +119,7 @@ function sanitizeStore(value: unknown): StoreShape {
   const settings = mergeSettings(value.settings)
   return {
     version: 1,
-    documents: asArray(value.documents).map((item) => asDoc(item, settings)).filter((item): item is DocRecord => item !== null),
+    documents: [],
     customers: asArray(value.customers).map(asCustomer).filter((item): item is Customer => item !== null),
     catalog: asArray(value.catalog).map(asCatalog).filter((item): item is CatalogItem => item !== null),
     templates: asArray(value.templates).map(asTemplate).filter((item): item is TextTemplate => item !== null),
@@ -117,7 +132,6 @@ function mergeSettings(value: unknown): Settings {
   const defaults = createDefaultSettings()
   if (!isRecord(value)) return defaults
   const prefixes = isRecord(value.prefixes) ? value.prefixes : {}
-  const counters = isRecord(value.counters) ? value.counters : {}
   const terms = isRecord(value.defaultTerms) ? value.defaultTerms : {}
   return {
     prefixes: {
@@ -125,12 +139,8 @@ function mergeSettings(value: unknown): Settings {
       quotation: cleanPrefix(prefixes.quotation, defaults.prefixes.quotation),
       receipt: cleanPrefix(prefixes.receipt, defaults.prefixes.receipt),
     },
-    counters: {
-      invoice: positiveInt(counters.invoice, defaults.counters.invoice),
-      quotation: positiveInt(counters.quotation, defaults.counters.quotation),
-      receipt: positiveInt(counters.receipt, defaults.counters.receipt),
-    },
-    usedNumbers: asArray(value.usedNumbers).filter((item): item is string => typeof item === 'string'),
+    counters: { invoice: 1, quotation: 1, receipt: 1 },
+    usedNumbers: [],
     vatRate: numberOr(value.vatRate, defaults.vatRate),
     paymentDetails: resolvePaymentDetails(value.paymentDetails),
     defaultTerms: {
@@ -145,13 +155,13 @@ function mergeSettings(value: unknown): Settings {
 
 function asDoc(value: unknown, settings: Settings): DocRecord | null {
   if (!isRecord(value)) return null
-  if (!isDocType(value.type) || typeof value.id !== 'string' || typeof value.number !== 'string') return null
+  if (!isDocType(value.type) || typeof value.id !== 'string') return null
   const issueDate = stringOr(value.issueDate, todayISO())
   const items = asArray(value.items).map(asLine).filter((item): item is LineItem => item !== null)
   return normalizeReceipt({
     id: value.id,
     type: value.type,
-    number: value.number,
+    number: '',
     customerId: typeof value.customerId === 'string' ? value.customerId : null,
     customer: asParty(value.customer),
     issueDate,
@@ -175,6 +185,8 @@ function asDoc(value: unknown, settings: Settings): DocRecord | null {
     signatureDataUrl: typeof value.signatureDataUrl === 'string' ? value.signatureDataUrl : null,
     stampDataUrl: typeof value.stampDataUrl === 'string' ? value.stampDataUrl : null,
     stampApplied: boolOr(value.stampApplied, true),
+    persisted: false,
+    voidedAt: null,
     createdAt: stringOr(value.createdAt, new Date().toISOString()),
     updatedAt: stringOr(value.updatedAt, new Date().toISOString()),
   })
@@ -246,11 +258,6 @@ function asTemplate(value: unknown): TextTemplate | null {
 function cleanPrefix(value: unknown, fallback: string): string {
   const text = stringOr(value, fallback).trim().toUpperCase()
   return /^[A-Z0-9]{2,8}$/.test(text) ? text : fallback
-}
-
-function positiveInt(value: unknown, fallback: number): number {
-  const number = numberOr(value, fallback)
-  return number >= 1 ? Math.floor(number) : fallback
 }
 
 function isDocType(value: unknown): value is DocType {

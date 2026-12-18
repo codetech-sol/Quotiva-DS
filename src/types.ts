@@ -72,6 +72,8 @@ export type DocRecord = {
   signatureDataUrl: string | null
   stampDataUrl: string | null
   stampApplied: boolean
+  persisted: boolean
+  voidedAt: string | null
   createdAt: string
   updatedAt: string
 }

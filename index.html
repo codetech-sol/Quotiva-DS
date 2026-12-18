@@ -2,29 +2,26 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="/Icon.ico" sizes="any" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0C0C54" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Quotiva" />
     <meta
       name="description"
-      content="Quotiva DS by CodeTech DS Systems. Create receipts, quotations, and invoices."
+      content="Quotiva by CodeTech Digital Solutions. Create receipts, quotations, and invoices."
     />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <title>Quotiva DS</title>
-    <script>
-      try {
-        if (localStorage.getItem('codetech.theme') === 'dark') {
-          document.documentElement.classList.add('dark')
-        }
-      } catch (error) {
-        /* Theme defaults to light when storage is unavailable. */
-      }
-    </script>
+    <title>Quotiva by CodeTech Digital Solutions</title>
+    <script src="/theme-boot.js"></script>
   </head>
   <body>
     <div id="root"></div>

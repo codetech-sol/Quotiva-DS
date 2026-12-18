@@ -10,7 +10,7 @@ export function Toasts() {
   const { toasts, dismissToast } = useEditor()
   if (toasts.length === 0) return null
   return (
-    <div className="no-print pointer-events-none fixed right-4 top-4 z-50 flex w-[min(100%-2rem,22rem)] flex-col gap-2">
+    <div className="no-print pointer-events-none fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-50 flex flex-col gap-2 md:inset-x-auto md:bottom-auto md:right-4 md:top-4 md:w-[min(100%-2rem,22rem)]">
       {toasts.map((toast) => (
         <div
           key={toast.id}

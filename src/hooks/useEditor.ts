@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { ZodError } from 'zod'
 import { builtInTemplates, DOC_LABEL } from '../config/defaults.ts'
-import { commitNumber, peekNumber } from '../services/numbering.ts'
+import { insertDocument, publicError, uploadDocumentPdf } from '../services/archive.ts'
 import { persistStore, loadStore, THEME_KEY, upsertCatalog, upsertCustomer, upsertDocument } from '../services/storage.ts'
 import type { DocRecord, DocType, Party, Payment, PaymentMethod, StoreShape, TextTemplate } from '../types.ts'
 import { calculate } from '../utils/calculations.ts'
 import { createDocument, isDirty, normalizeReceipt, prepareDocument } from '../utils/document.ts'
 import { uid } from '../utils/id.ts'
-import { exportPdf } from '../utils/pdf.ts'
+import { exportPdf, pdfFile } from '../utils/pdf.ts'
 import { documentSummary, mailtoUrl, pdfFilename, shareSubject, whatsAppUrl } from '../utils/share.ts'
 import { deriveStatus } from '../utils/status.ts'
 import { fieldId, validateDocument } from '../utils/validate.ts'
@@ -29,27 +31,40 @@ function readInitial(): { store: StoreShape; doc: DocRecord } {
   return { store, doc: store.draft ?? createDocument('invoice', store.settings) }
 }
 
+export type ThemeMode = 'light' | 'dark' | 'system'
+
+function readThemeMode(): ThemeMode {
+  try {
+    const stored = localStorage.getItem(THEME_KEY)
+    if (stored === 'light' || stored === 'dark' || stored === 'system') return stored
+  } catch {
+    // Storage can be blocked. Fall through to the system theme.
+  }
+  return 'system'
+}
+
+function systemPrefersDark(): boolean {
+  return window.matchMedia('(prefers-color-scheme: dark)').matches
+}
+
 export function useEditorState() {
   const [initial] = useState(readInitial)
   const [store, setStore] = useState(initial.store)
   const [doc, setDoc] = useState(initial.doc)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [toasts, setToasts] = useState<ToastMessage[]>([])
-  const [dark, setDark] = useState(() => {
-    try {
-      return localStorage.getItem(THEME_KEY) === 'dark'
-    } catch {
-      return false
-    }
-  })
+  const [themeMode, setThemeMode] = useState<ThemeMode>(readThemeMode)
+  const [systemDark, setSystemDark] = useState(systemPrefersDark)
+  const dark = themeMode === 'dark' || (themeMode === 'system' && systemDark)
   const [mobilePane, setMobilePane] = useState<'edit' | 'preview'>('edit')
   const [pdfBusy, setPdfBusy] = useState(false)
+  const [uploadFailedId, setUploadFailedId] = useState<string | null>(null)
   const [pending, setPending] = useState<PendingAction | null>(null)
   const previewRef = useRef<HTMLElement | null>(null)
   const storeRef = useRef(store)
   const docRef = useRef(doc)
   const pendingRef = useRef(pending)
-  const numbersByType = useRef<Partial<Record<DocType, string>>>({})
+  const saving = useRef(false)
   const paymentsBackup = useRef<Payment[] | null>(null)
   const actionsRef = useRef({ save, requestNew, printDoc, downloadPdf })
 
@@ -61,7 +76,6 @@ export function useEditorState() {
   const status = useMemo(() => deriveStatus(doc, totals), [doc, totals])
   const dirty = useMemo(() => isDirty(doc, store), [doc, store])
   const templates = useMemo(() => [...builtInTemplates, ...store.templates], [store.templates])
-  const suggestedNumber = peekNumber(store.settings, doc.type)
 
   function pushToast(message: string, tone: ToastTone = 'success') {
     const id = uid()
@@ -111,12 +125,8 @@ export function useEditorState() {
   function setType(type: DocType) {
     setErrors({})
     setDoc((prev) => {
-      if (prev.type === type) return prev
-      numbersByType.current[prev.type] = prev.number
+      if (prev.type === type || prev.persisted) return prev
       const settings = storeRef.current.settings
-      const persisted = storeRef.current.documents.find((item) => item.id === prev.id)
-      const remembered = numbersByType.current[type]
-      const number = remembered ?? (persisted?.type === type ? persisted.number : peekNumber(settings, type))
       const terms = prev.terms.trim() === settings.defaultTerms[prev.type].trim() ? settings.defaultTerms[type] : prev.terms
       let payments = prev.payments
       if (type === 'receipt' && prev.type !== 'receipt') {
@@ -125,7 +135,7 @@ export function useEditorState() {
       } else if (type !== 'receipt' && prev.type === 'receipt') {
         payments = paymentsBackup.current ?? []
       }
-      return normalizeReceipt({ ...prev, type, number, terms, payments })
+      return normalizeReceipt({ ...prev, type, terms, payments })
     })
   }
 
@@ -202,10 +212,6 @@ export function useEditorState() {
     edit((current) => ({ ...current, accepted: !current.accepted }))
   }
 
-  function useNextNumber() {
-    edit((current) => ({ ...current, number: peekNumber(storeRef.current.settings, current.type) }))
-  }
-
   function applyTemplate(id: string) {
     const template = [...builtInTemplates, ...storeRef.current.templates].find((item) => item.id === id)
     if (!template) return
@@ -245,10 +251,12 @@ export function useEditorState() {
     }
   }
 
-  function save(options?: { silent?: boolean }): boolean {
+  async function save(options?: { silent?: boolean }): Promise<boolean> {
+    if (saving.current) return false
     const currentDoc = docRef.current
+    if (currentDoc.persisted) return true
     const currentStore = storeRef.current
-    const nextErrors = validateDocument(currentDoc, currentStore)
+    const nextErrors = validateDocument(currentDoc)
     setErrors(nextErrors)
     const firstError = Object.keys(nextErrors)[0]
     if (firstError) {
@@ -259,33 +267,114 @@ export function useEditorState() {
       element?.scrollIntoView({ block: 'center', behavior: 'smooth' })
       return false
     }
-    const prepared = prepareDocument(currentDoc)
-    const linked = upsertCustomer(currentStore.customers, prepared.customer, prepared.customerId)
-    const storedDoc = { ...prepared, customerId: linked.customerId }
-    const nextStore: StoreShape = {
-      ...currentStore,
-      settings: commitNumber(currentStore.settings, storedDoc.type, storedDoc.number),
-      documents: upsertDocument(currentStore.documents, storedDoc),
-      customers: linked.customers,
-      catalog: upsertCatalog(currentStore.catalog, storedDoc.items),
-      draft: storedDoc,
-    }
+    saving.current = true
+    setPdfBusy(true)
     try {
-      persistStore(nextStore)
+      const prepared = prepareDocument({ ...currentDoc, number: '' })
+      const storedRow = await insertDocument(prepared)
+      const linked = upsertCustomer(currentStore.customers, prepared.customer, prepared.customerId)
+      const storedDoc: DocRecord = {
+        ...prepared,
+        id: storedRow.id,
+        number: storedRow.document_number,
+        customerId: linked.customerId,
+        persisted: true,
+        voidedAt: null,
+        createdAt: storedRow.created_at,
+        updatedAt: storedRow.created_at,
+      }
+      const nextStore: StoreShape = {
+        ...currentStore,
+        documents: upsertDocument(currentStore.documents, storedDoc),
+        customers: linked.customers,
+        catalog: upsertCatalog(currentStore.catalog, storedDoc.items),
+        draft: null,
+      }
+      storeRef.current = nextStore
+      docRef.current = storedDoc
+      flushSync(() => {
+        setStore(nextStore)
+        setDoc(storedDoc)
+      })
+      try {
+        persistStore(nextStore)
+      } catch {
+        pushToast('The document is stored, but this browser could not keep the local draft.', 'error')
+      }
+      const uploaded = await storePdf(storedDoc)
+      if (!options?.silent) {
+        pushToast(
+          uploaded
+            ? `${DOC_LABEL[storedDoc.type]} ${storedDoc.number} stored.`
+            : `${storedDoc.number} is saved. The PDF upload failed — use Retry upload. Nothing was lost.`,
+          uploaded ? 'success' : 'error',
+        )
+      }
+      return true
+    } catch (error) {
+      const message = error instanceof ZodError ? 'Please fix the highlighted fields.' : publicError(error, 'The document could not be stored. Your draft is still on this device.')
+      pushToast(message, 'error')
+      return false
+    } finally {
+      saving.current = false
+      setPdfBusy(false)
+    }
+  }
+
+  async function storePdf(storedDoc: DocRecord): Promise<boolean> {
+    try {
+      const sheet = previewRef.current
+      if (!sheet) throw new Error('The preview is not ready yet.')
+      const file = await pdfFile(sheet, storedDoc.number)
+      await uploadDocumentPdf({ type: storedDoc.type, number: storedDoc.number, issueDate: storedDoc.issueDate }, file)
+      setUploadFailedId((current) => (current === storedDoc.id ? null : current))
+      return true
     } catch {
-      pushToast('Could not save on this device. Storage may be full.', 'error')
+      setUploadFailedId(storedDoc.id)
       return false
     }
-    storeRef.current = nextStore
-    docRef.current = storedDoc
-    setStore(nextStore)
-    setDoc(storedDoc)
-    if (!options?.silent) pushToast(`${DOC_LABEL[storedDoc.type]} ${storedDoc.number} saved on this device.`)
-    return true
+  }
+
+  async function retryUpload() {
+    const current = docRef.current
+    if (!current.persisted || saving.current) return
+    saving.current = true
+    setPdfBusy(true)
+    const uploaded = await storePdf(current)
+    saving.current = false
+    setPdfBusy(false)
+    pushToast(uploaded ? 'PDF stored.' : 'The PDF upload failed again. The saved record was not lost.', uploaded ? 'success' : 'error')
+  }
+
+  function convertTo(type: 'invoice' | 'receipt') {
+    const current = docRef.current
+    if (!current.persisted) return
+    if (type === 'invoice' && current.type !== 'quotation') return
+    if (type === 'receipt' && current.type !== 'invoice') return
+    const created = createDocument(type, storeRef.current.settings)
+    loadDocument(
+      normalizeReceipt({
+        ...created,
+        customerId: current.customerId,
+        customer: current.customer,
+        items: current.items.map((item) => ({ ...item, id: uid() })),
+        discountMode: current.discountMode,
+        discountValue: current.discountValue,
+        vatEnabled: current.vatEnabled,
+        vatRate: current.vatRate,
+        paymentMethod: current.paymentMethod,
+        paymentReference: current.paymentReference,
+        paymentDetails: current.paymentDetails,
+        notes: current.notes,
+        stampApplied: current.stampApplied,
+        linkedFromId: current.id,
+        terms: storeRef.current.settings.defaultTerms[type],
+      }),
+    )
+    pushToast(`New ${DOC_LABEL[type].toLowerCase()} started from ${current.number}.`, 'info')
   }
 
   function loadDocument(nextDoc: DocRecord) {
-    numbersByType.current = {}
     paymentsBackup.current = null
     setErrors({})
     setMobilePane('edit')
@@ -330,10 +419,10 @@ export function useEditorState() {
     setPending(null)
   }
 
-  function saveAndContinue() {
+  async function saveAndContinue() {
     const action = pending
     if (!action || action.kind === 'delete-template') return
-    if (!save({ silent: true })) return
+    if (!(await save({ silent: true }))) return
     setPending(null)
     if (action.kind === 'new') startNew()
     else {
@@ -366,12 +455,13 @@ export function useEditorState() {
     pushToast('Template deleted.')
   }
 
-  function printDoc() {
+  async function printDoc() {
+    if (!docRef.current.persisted && !(await save())) return
     window.print()
   }
 
   async function downloadPdf() {
-    if (!save({ silent: true })) return
+    if (!docRef.current.persisted && !(await save({ silent: true }))) return
     const sheet = previewRef.current
     if (!sheet) {
       pushToast('The preview is not ready yet.', 'error')
@@ -388,15 +478,37 @@ export function useEditorState() {
     }
   }
 
-  function shareWhatsApp() {
+  async function shareWhatsApp() {
+    if (!docRef.current.persisted && !(await save())) return
     const current = docRef.current
     const nextTotals = calculate(current)
-    const url = whatsAppUrl(current.customer.phone, documentSummary(current, nextTotals, deriveStatus(current, nextTotals)))
+    const text = documentSummary(current, nextTotals, deriveStatus(current, nextTotals))
+    const title = shareSubject(current)
+    if (typeof navigator.share === 'function') {
+      try {
+        const payload: ShareData = { title, text }
+        const sheet = previewRef.current
+        if (sheet) {
+          try {
+            const file = await pdfFile(sheet, current.number)
+            if (!navigator.canShare || navigator.canShare({ files: [file] })) payload.files = [file]
+          } catch {
+            // Share the text summary when the PDF cannot be built.
+          }
+        }
+        await navigator.share(payload)
+        return
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+      }
+    }
+    const url = whatsAppUrl(current.customer.phone, text)
     const opened = window.open(url, '_blank', 'noopener,noreferrer')
-    if (!opened) pushToast('Allow pop-ups to share on WhatsApp.', 'error')
+    if (!opened) pushToast('Allow pop-ups to share on WhatsApp, or use Download PDF.', 'error')
   }
 
-  function shareEmail() {
+  async function shareEmail() {
+    if (!docRef.current.persisted && !(await save())) return
     const current = docRef.current
     const nextTotals = calculate(current)
     window.location.href = mailtoUrl(
@@ -429,14 +541,21 @@ export function useEditorState() {
   }, [])
 
   useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = () => setSystemDark(media.matches)
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+  }, [])
+
+  useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
     try {
-      localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light')
+      localStorage.setItem(THEME_KEY, themeMode)
     } catch {
       // The theme still applies for this visit.
     }
-  }, [dark])
+  }, [dark, themeMode])
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
@@ -484,8 +603,10 @@ export function useEditorState() {
     pending,
     previewRef,
     toasts,
-    suggestedNumber,
-    toggleDark: () => setDark((value) => !value),
+    uploadFailedId,
+    themeMode,
+    toggleDark: () => setThemeMode(dark ? 'light' : 'dark'),
+    setThemeMode,
     setMobilePane,
     setType,
     update,
@@ -514,7 +635,8 @@ export function useEditorState() {
     shareWhatsApp,
     shareEmail,
     dismissToast,
-    useNextNumber,
+    retryUpload,
+    convertTo,
   }
 }
 

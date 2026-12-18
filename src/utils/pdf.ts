@@ -1,6 +1,17 @@
 import { pdfFilename } from './share.ts'
 
 export async function exportPdf(element: HTMLElement, number: string): Promise<void> {
+  const pdf = await buildPdf(element)
+  pdf.save(pdfFilename(number))
+}
+
+export async function pdfFile(element: HTMLElement, number: string): Promise<File> {
+  const pdf = await buildPdf(element)
+  const blob = pdf.output('blob') as Blob
+  return new File([blob], pdfFilename(number), { type: 'application/pdf' })
+}
+
+async function buildPdf(element: HTMLElement) {
   await document.fonts.ready
   await waitForImages(element)
   await nextFrame()
@@ -30,7 +41,7 @@ export async function exportPdf(element: HTMLElement, number: string): Promise<v
     target.style.overflow = 'hidden'
     const options = {
       margin: 0,
-      filename: pdfFilename(number),
+      filename: 'document.pdf',
       image: { type: 'jpeg' as const, quality: 0.98 },
       html2canvas: {
         scale: 2,
@@ -49,7 +60,7 @@ export async function exportPdf(element: HTMLElement, number: string): Promise<v
     while (pdf.internal.getNumberOfPages() > 1) {
       pdf.deletePage(pdf.internal.getNumberOfPages())
     }
-    pdf.save(pdfFilename(number))
+    return pdf
   } finally {
     host.remove()
   }
